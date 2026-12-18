@@ -10,6 +10,7 @@ Dotline.Game = (function () {
 
   let canvas, ctx, w = 0, h = 0, scale = 1;
   let colors = {};
+  let highContrast = false;       // bolder lines, no background grid
   let callbacks = {};
   let state = 'menu';            // 'menu' | 'playing' | 'over'
 
@@ -260,6 +261,7 @@ Dotline.Game = (function () {
   }
 
   function drawGrid() {
+    if (highContrast) return;
     const gs = 40;
     ctx.fillStyle = colors.faint;
     const topD = dist + (h * C.dotY) / scale + gs;
@@ -294,7 +296,7 @@ Dotline.Game = (function () {
     const next = curSeg ? segs[segs.indexOf(curSeg) + 1] : null;
 
     // 1) every branch, faint
-    segs.forEach((s) => { strokeBranch(s, -1, colors.faint, 2); strokeBranch(s, 1, colors.faint, 2); });
+    segs.forEach((s) => { const fw = highContrast ? 3 : 2; strokeBranch(s, -1, colors.faint, fw); strokeBranch(s, 1, colors.faint, fw); });
     // 2) the branch we are on (dark) and the branch selected for the next junction (accent)
     if (curSeg) strokeBranch(curSeg, curSeg.side, colors.ink, 3);
     if (next) strokeBranch(next, nextSide, colors.accent, 3);
@@ -360,6 +362,8 @@ Dotline.Game = (function () {
     scale = Math.min(w / C.viewW, h / C.viewH);
   }
 
+  function setHighContrast(on) { highContrast = !!on; readColors(); }
+
   function readColors() {
     const css = getComputedStyle(document.documentElement);
     const get = (name, fb) => (css.getPropertyValue(name) || '').trim() || fb;
@@ -387,7 +391,7 @@ Dotline.Game = (function () {
   }
 
   return {
-    init, start, flip, pause, resume, toMenu, todayKey,
+    init, start, flip, pause, resume, toMenu, todayKey, setHighContrast,
     getState: () => state, getBest: () => best, getMode: () => mode
   };
 })();

@@ -32,6 +32,7 @@ js/main.js      buttons, screens and input
 ```
 
 ## Changelog
+- **v0.4**: animated tutorial for first-time players (replay via How to play), daily streak counter, local top-5 scores, settings (sound, high contrast, reset data).
 - **v0.3**: daily challenge (same course for everyone each UTC day, own best score, copy-result button), "How to play" button that replays the hint, menu buttons on the pause and game-over screens.
 - **v0.2**: pause button with 3-2-1 resume, first-run hint, blinking / sliding / orbiting obstacles.
 - **v0.1**: first playable prototype.

@@ -45,13 +45,18 @@
       <button id="btn-daily" class="btn quiet" type="button">Daily challenge</button>
       <p id="daily-info" class="meta"></p>
       <p id="best-start" class="meta" hidden></p>
-      <button id="btn-how" class="link" type="button">How to play</button>
+      <div class="links">
+        <button id="btn-how" class="link" type="button">How to play</button>
+        <button id="btn-scores" class="link" type="button">Scores</button>
+        <button id="btn-settings" class="link" type="button">Settings</button>
+      </div>
     </section>
 
     <section id="screen-over" class="screen" aria-hidden="true">
       <p id="over-title" class="over-title">You crashed</p>
       <p id="final-score" class="big">0</p>
       <p id="final-best" class="meta"></p>
+      <p id="final-extra" class="meta"></p>
       <button id="btn-again" class="btn" type="button">Play again</button>
       <button id="btn-share" class="btn quiet" type="button" hidden>Copy result</button>
       <button id="btn-menu-over" class="link" type="button">Menu</button>
@@ -62,14 +67,55 @@
       <p class="over-title">Paused</p>
       <button id="btn-resume" class="btn" type="button">Resume</button>
       <button id="btn-restart" class="btn quiet" type="button">Restart</button>
-      <button id="btn-menu-pause" class="link" type="button">Quit to menu</button>
+      <div class="links">
+        <button id="btn-settings-pause" class="link" type="button">Settings</button>
+        <button id="btn-menu-pause" class="link" type="button">Quit to menu</button>
+      </div>
       <p class="meta">Press P or Space to resume</p>
+    </section>
+
+    <section id="screen-tutorial" class="screen" aria-hidden="true">
+      <p class="over-title">How to play</p>
+      <canvas id="tutorial-canvas" class="tut-canvas" aria-label="Animated demonstration of the game"></canvas>
+      <p id="tutorial-caption" class="tut-caption" aria-live="polite"></p>
+      <div id="tutorial-steps" class="tut-steps" aria-hidden="true"><i></i><i></i><i></i></div>
+      <button id="btn-tutorial-go" class="btn" type="button">Start playing</button>
+    </section>
+
+    <section id="screen-scores" class="screen" aria-hidden="true">
+      <p class="over-title">Your scores</p>
+      <div class="stats">
+        <div><b id="stat-streak">0</b><span>Day streak</span></div>
+        <div><b id="stat-longest">0</b><span>Longest streak</span></div>
+        <div><b id="stat-best">0</b><span>Best classic</span></div>
+      </div>
+      <ol id="top-list" class="top-list"></ol>
+      <p id="top-empty" class="meta">Play a round to set your first score.</p>
+      <button id="btn-scores-back" class="btn quiet" type="button">Back</button>
+    </section>
+
+    <section id="screen-settings" class="screen" aria-hidden="true">
+      <p class="over-title">Settings</p>
+      <div class="rows">
+        <div class="row">
+          <span class="row-label">Sound<small>Game sound effects</small></span>
+          <button id="sw-sound" class="switch" type="button" role="switch" aria-checked="true" aria-label="Sound"></button>
+        </div>
+        <div class="row">
+          <span class="row-label">High contrast<small>Bolder colours and lines</small></span>
+          <button id="sw-contrast" class="switch" type="button" role="switch" aria-checked="false" aria-label="High contrast"></button>
+        </div>
+      </div>
+      <button id="btn-settings-back" class="btn quiet" type="button">Back</button>
+      <button id="btn-reset" class="link subtle" type="button">Reset all data</button>
     </section>
   </main>
 
   <script src="js/config.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/progress.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/tutorial.js"></script>
   <script src="js/game.js"></script>
   <script src="js/main.js"></script>
 </body>
