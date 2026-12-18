@@ -6,11 +6,16 @@
     hud: $('hud'), score: $('score'), mute: $('btn-mute'), pause: $('btn-pause'),
     start: $('screen-start'), over: $('screen-over'), paused: $('screen-pause'),
     countdown: $('countdown'), hint: $('hint'), hintMain: $('hint-main'),
-    bestStart: $('best-start'), finalScore: $('final-score'), finalBest: $('final-best')
+    bestStart: $('best-start'), dailyInfo: $('daily-info'), modeTag: $('mode-tag'),
+    overTitle: $('over-title'), finalScore: $('final-score'), finalBest: $('final-best'),
+    share: $('btn-share')
   };
   let overAt = 0;
   let counting = false;       // true during the 3-2-1 after pressing Resume
   let countTimer = null;
+  let mode = 'classic';       // mode of the current / last run, used by Play again
+  let lastResult = null;
+  let shareTimer = null;
   const isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
   function showScreen(node, on) {
@@ -18,22 +23,25 @@
     node.setAttribute('aria-hidden', String(!on));
   }
 
-  function updateBestLabel() {
+  function updateMenuInfo() {
     const best = Game.getBest();
     el.bestStart.hidden = best === 0;
     el.bestStart.textContent = 'Best score: ' + best;
+    const today = Storage.getDaily(Game.todayKey());
+    el.dailyInfo.textContent = today > 0 ? "Today's best: " + today : 'Same course for everyone, new every day';
   }
 
   /* ----- First-run tutorial hint ----- */
-  function showHint() {
-    if (Storage.getSeenTutorial()) return;
+  function showHint(force) {                         // force = replay it from "How to play"
+    if (!force && Storage.getSeenTutorial()) return;
     el.hintMain.textContent = isTouch ? 'Tap to switch branch' : 'Click or press Space to switch branch';
     el.hint.classList.add('visible');
   }
   function hideHint() { el.hint.classList.remove('visible'); }
 
   /* ----- Start / pause / resume ----- */
-  function startGame() {
+  function startGame(newMode, forceHint) {
+    mode = newMode || mode;
     Sound.unlock();
     clearInterval(countTimer); counting = false;
     el.countdown.classList.remove('visible');
@@ -42,8 +50,38 @@
     showScreen(el.paused, false);
     el.hud.classList.add('visible');
     el.pause.classList.add('visible');
-    Game.start();
-    showHint();
+    el.modeTag.textContent = mode === 'daily' ? 'Daily challenge · ' + Game.todayKey() : '';
+    Game.start({ daily: mode === 'daily' });
+    showHint(forceHint);
+  }
+
+  function backToMenu() {
+    clearInterval(countTimer); counting = false;
+    el.countdown.classList.remove('visible');
+    Game.toMenu();
+    hideHint();
+    el.hud.classList.remove('visible');
+    el.pause.classList.remove('visible');
+    showScreen(el.over, false);
+    showScreen(el.paused, false);
+    updateMenuInfo();
+    showScreen(el.start, true);
+  }
+
+  function shareResult() {
+    if (!lastResult) return;
+    let text = 'Dotline daily ' + lastResult.day + ': ' + lastResult.score + ' points';
+    if (/^https?:/.test(location.protocol)) text += '\n' + location.href.split(/[?#]/)[0];
+    const done = (ok) => {
+      el.share.textContent = ok ? 'Copied' : 'Copy failed';
+      clearTimeout(shareTimer);
+      shareTimer = setTimeout(() => { el.share.textContent = 'Copy result'; }, 1800);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
+    } else {
+      done(false);
+    }
   }
 
   function pauseGame() {
@@ -90,22 +128,29 @@
     onOver(r) {
       overAt = performance.now();
       hideHint();
+      lastResult = r;
+      const daily = r.mode === 'daily';
+      el.overTitle.textContent = daily ? 'Daily challenge' : 'You crashed';
+      el.share.hidden = !daily;
+      el.share.textContent = 'Copy result';
       el.finalScore.textContent = r.score;
-      el.finalBest.textContent = r.isNew ? 'New best score!' : 'Best score: ' + r.best;
+      el.finalBest.textContent = daily
+        ? (r.isNew ? 'New best for today!' : "Today's best: " + r.best)
+        : (r.isNew ? 'New best score!' : 'Best score: ' + r.best);
       el.hud.classList.remove('visible');
       el.pause.classList.remove('visible');
       setTimeout(() => showScreen(el.over, true), 550);
     }
   });
-  updateBestLabel();
+  updateMenuInfo();
 
   /* ----- Input ----- */
   function primaryAction() {                         // Space / Enter
     const s = Game.getState();
     if (s === 'playing') Game.flip();
     else if (s === 'paused') resumeGame();
-    else if (s === 'menu') startGame();
-    else if (s === 'over' && performance.now() - overAt > 700) startGame();
+    else if (s === 'menu') startGame('classic');
+    else if (s === 'over' && performance.now() - overAt > 700) startGame(mode);
   }
 
   function toggleMute() {
@@ -133,9 +178,14 @@
   });
 
   const onClick = (id, fn) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); fn(); });
-  onClick('btn-play', startGame);
-  onClick('btn-again', startGame);
-  onClick('btn-restart', startGame);
+  onClick('btn-play', () => startGame('classic'));
+  onClick('btn-daily', () => startGame('daily'));
+  onClick('btn-how', () => startGame('classic', true));
+  onClick('btn-again', () => startGame(mode));
+  onClick('btn-restart', () => startGame(mode));
+  onClick('btn-share', shareResult);
+  onClick('btn-menu-over', backToMenu);
+  onClick('btn-menu-pause', backToMenu);
   onClick('btn-resume', resumeGame);
   onClick('btn-pause', pauseGame);
   onClick('btn-mute', toggleMute);
@@ -151,5 +201,5 @@
       pauseGame();
     }
   });
-  window.addEventListener('pageshow', updateBestLabel);
+  window.addEventListener('pageshow', updateMenuInfo);
 })();

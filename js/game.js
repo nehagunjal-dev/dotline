@@ -18,6 +18,25 @@ Dotline.Game = (function () {
   let nextSide = 1, score = 0, best = 0, junctions = 0;
   let trail = [], parts = [], shake = 0, last = 0;
 
+  // Daily challenge: the world is built from `wr`, a random function. In classic mode it is
+  // Math.random; in daily mode it is a generator seeded by today's date (UTC), so every
+  // player gets exactly the same course that day. Visual effects keep using Math.random.
+  let mode = 'classic', dayKey = '', dailyBest = 0, wr = Math.random;
+  const wrand = (a, b) => a + wr() * (b - a);
+  const todayKey = () => new Date().toISOString().slice(0, 10);
+
+  function seededRandom(text) {
+    let seed = 2166136261;                           // hash the text into a 32-bit number
+    for (let i = 0; i < text.length; i++) { seed ^= text.charCodeAt(i); seed = Math.imul(seed, 16777619); }
+    let a = seed >>> 0;
+    return function () {                             // mulberry32: small, fast, repeatable
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   const rand = (a, b) => a + Math.random() * (b - a);
   const branchX = (side, t) => side * C.branch * Math.sin(Math.PI * t);
 
@@ -56,7 +75,7 @@ Dotline.Game = (function () {
     if (index >= 14) pool.push('slide');
     if (index >= 22) pool.push('orbit');
     // favour the newest kind so it shows up soon after unlocking
-    return Math.random() < 0.5 ? pool[pool.length - 1] : pool[Math.floor(Math.random() * pool.length)];
+    return wr() < 0.5 ? pool[pool.length - 1] : pool[Math.floor(wr() * pool.length)];
   }
 
   /* ---------- World generation ---------- */
@@ -66,19 +85,19 @@ Dotline.Game = (function () {
     const seg = { start, len, end: start + len, side: 0, obstacle: null, coins: [] };
     if (index < 2) return seg;                       // the first junctions are safe
 
-    const freeSide = Math.random() < 0.5 ? -1 : 1;   // this branch is always clear
+    const freeSide = wr() < 0.5 ? -1 : 1;   // this branch is always clear
     const pObstacle = Math.min(0.9, 0.5 + index * 0.012);
-    if (Math.random() < pObstacle) {
+    if (wr() < pObstacle) {
       const kind = pickKind(index);
       seg.obstacle = {
         kind, side: -freeSide,
-        t: kind === 'static' || kind === 'slide' ? rand(0.4, 0.6) : 0.5,
-        phase: rand(0, 6.28)
+        t: kind === 'static' || kind === 'slide' ? wrand(0.4, 0.6) : 0.5,
+        phase: wrand(0, 6.28)
       };
     }
-    const coinSide = seg.obstacle ? freeSide : (Math.random() < 0.5 ? -1 : 1);
-    if (Math.random() < (seg.obstacle ? 0.75 : 0.6)) {
-      const slots = [0.3, 0.5, 0.7].slice(0, 1 + Math.floor(Math.random() * 3));
+    const coinSide = seg.obstacle ? freeSide : (wr() < 0.5 ? -1 : 1);
+    if (wr() < (seg.obstacle ? 0.75 : 0.6)) {
+      const slots = [0.3, 0.5, 0.7].slice(0, 1 + Math.floor(wr() * 3));
       slots.forEach((t) => seg.coins.push({ side: coinSide, t, taken: false }));
     }
     return seg;
@@ -97,12 +116,20 @@ Dotline.Game = (function () {
     segs = []; segCount = 0; curSeg = null;
     dist = 0; dotX = 0; time = 0; junctions = 0; score = 0;
     trail = []; parts = []; shake = 0;
-    nextSide = Math.random() < 0.5 ? -1 : 1;
+    nextSide = wr() < 0.5 ? -1 : 1;
   }
 
   /* ---------- Game flow ---------- */
 
-  function start() {
+  function start(opts) {
+    mode = opts && opts.daily ? 'daily' : 'classic';
+    if (mode === 'daily') {
+      dayKey = todayKey();
+      dailyBest = Dotline.Storage.getDaily(dayKey);
+      wr = seededRandom('dotline-' + dayKey);
+    } else {
+      wr = Math.random;
+    }
     resetWorld();
     state = 'playing';
     Sound.play('start');
@@ -114,6 +141,12 @@ Dotline.Game = (function () {
     nextSide = -nextSide;
     Sound.play('flip');
     if (callbacks.onFlip) callbacks.onFlip();
+  }
+
+  function toMenu() {                               // back to the start screen demo
+    mode = 'classic'; wr = Math.random;
+    resetWorld();
+    state = 'menu';
   }
 
   function pause() { if (state === 'playing') state = 'paused'; }
@@ -137,9 +170,15 @@ Dotline.Game = (function () {
     burst(dotX, dist, 34, colors.accent);
     burst(dotX, dist, 10, colors.ink);
     Sound.play('crash');
-    const isNew = score > best;
-    if (isNew) { best = score; Dotline.Storage.setBest(best); }
-    if (callbacks.onOver) callbacks.onOver({ score, best, isNew });
+    const daily = mode === 'daily';
+    const isNew = score > (daily ? dailyBest : best);
+    if (isNew) {
+      if (daily) { dailyBest = score; Dotline.Storage.setDaily(dayKey, score); }
+      else { best = score; Dotline.Storage.setBest(best); }
+    }
+    if (callbacks.onOver) {
+      callbacks.onOver({ score, best: daily ? dailyBest : best, isNew, mode, day: dayKey });
+    }
   }
 
   /* ---------- Update ---------- */
@@ -347,5 +386,8 @@ Dotline.Game = (function () {
     requestAnimationFrame(frame);
   }
 
-  return { init, start, flip, pause, resume, getState: () => state, getBest: () => best };
+  return {
+    init, start, flip, pause, resume, toMenu, todayKey,
+    getState: () => state, getBest: () => best, getMode: () => mode
+  };
 })();

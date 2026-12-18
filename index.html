@@ -11,7 +11,7 @@
   <main id="stage">
     <canvas id="game" aria-label="Dotline game board"></canvas>
 
-    <div id="hud" class="hud" aria-live="polite"><span id="score">0</span></div>
+    <div id="hud" class="hud" aria-live="polite"><span id="score">0</span><span id="mode-tag" class="mode-tag"></span></div>
 
     <button id="btn-pause" class="icon-btn left" type="button" aria-label="Pause">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
@@ -42,15 +42,19 @@
       <h1>Dotline</h1>
       <p class="lead">Pick which branch to take at every junction. Dodge the diamonds and collect the dots.</p>
       <button id="btn-play" class="btn" type="button">Play</button>
+      <button id="btn-daily" class="btn quiet" type="button">Daily challenge</button>
+      <p id="daily-info" class="meta"></p>
       <p id="best-start" class="meta" hidden></p>
-      <p class="meta">Tap, click or press Space to switch branch</p>
+      <button id="btn-how" class="link" type="button">How to play</button>
     </section>
 
     <section id="screen-over" class="screen" aria-hidden="true">
-      <p class="over-title">You crashed</p>
+      <p id="over-title" class="over-title">You crashed</p>
       <p id="final-score" class="big">0</p>
       <p id="final-best" class="meta"></p>
       <button id="btn-again" class="btn" type="button">Play again</button>
+      <button id="btn-share" class="btn quiet" type="button" hidden>Copy result</button>
+      <button id="btn-menu-over" class="link" type="button">Menu</button>
       <p class="meta">Press Space to restart</p>
     </section>
 
@@ -58,6 +62,7 @@
       <p class="over-title">Paused</p>
       <button id="btn-resume" class="btn" type="button">Resume</button>
       <button id="btn-restart" class="btn quiet" type="button">Restart</button>
+      <button id="btn-menu-pause" class="link" type="button">Quit to menu</button>
       <p class="meta">Press P or Space to resume</p>
     </section>
   </main>

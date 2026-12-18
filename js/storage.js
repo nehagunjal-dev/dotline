@@ -14,6 +14,8 @@ Dotline.Storage = (function () {
     setBest: (n) => set('best', n),
     getSeenTutorial: () => get('tutorial', '0') === '1',
     setSeenTutorial: () => set('tutorial', '1'),
+    getDaily: (day) => parseInt(get('daily.' + day, '0'), 10) || 0,
+    setDaily: (day, n) => set('daily.' + day, n),
     getMuted: () => get('muted', '0') === '1',
     setMuted: (m) => set('muted', m ? '1' : '0')
   };
