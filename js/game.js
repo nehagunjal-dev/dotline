@@ -1,0 +1,306 @@
+// Core game: world generation, movement, collisions and rendering.
+//
+// How it works: the world is a chain of "segments". Between two junctions every
+// segment splits into a left and a right branch. The dot always travels forward
+// (up the screen). Tapping flips which branch it will take at the NEXT junction.
+// Obstacles sit on one branch, so the player must pick the clear one in time.
+Dotline.Game = (function () {
+  const C = Dotline.CONFIG;
+  const Sound = Dotline.Sound;
+
+  let canvas, ctx, w = 0, h = 0, scale = 1;
+  let colors = {};
+  let callbacks = {};
+  let state = 'menu';            // 'menu' | 'playing' | 'over'
+
+  let segs = [], segCount = 0, curSeg = null;
+  let dist = 0, dotX = 0, speed = 0, time = 0;
+  let nextSide = 1, score = 0, best = 0, junctions = 0;
+  let trail = [], parts = [], shake = 0, last = 0;
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const branchX = (side, t) => side * C.branch * Math.sin(Math.PI * t);
+  const obstacleT = (o) => (o.move ? 0.5 + 0.28 * Math.sin(time * 2.2 + o.phase) : o.t);
+
+  /* ---------- World generation ---------- */
+
+  function makeSegment(index, start) {
+    const len = Math.max(C.minLen, C.baseLen - Math.floor(index / 8) * 8);
+    const seg = { start, len, end: start + len, side: 0, obstacle: null, coins: [] };
+    if (index < 2) return seg;                       // the first junctions are safe
+
+    const freeSide = Math.random() < 0.5 ? -1 : 1;   // this branch is always clear
+    const pObstacle = Math.min(0.9, 0.5 + index * 0.012);
+    if (Math.random() < pObstacle) {
+      const movingChance = index < 14 ? 0 : Math.min(0.6, 0.2 + (index - 14) * 0.03);
+      seg.obstacle = {
+        side: -freeSide, t: rand(0.4, 0.6),
+        move: Math.random() < movingChance, phase: rand(0, 6.28)
+      };
+    }
+    const coinSide = seg.obstacle ? freeSide : (Math.random() < 0.5 ? -1 : 1);
+    if (Math.random() < (seg.obstacle ? 0.75 : 0.6)) {
+      const slots = [0.3, 0.5, 0.7].slice(0, 1 + Math.floor(Math.random() * 3));
+      slots.forEach((t) => seg.coins.push({ side: coinSide, t, taken: false }));
+    }
+    return seg;
+  }
+
+  function ensureSegments() {
+    const ahead = dist + h / scale + 300;
+    while (!segs.length || segs[segs.length - 1].end < ahead) {
+      const prev = segs[segs.length - 1];
+      segs.push(makeSegment(segCount++, prev ? prev.end : 0));
+    }
+    while (segs.length > 2 && segs[0].end < dist - 250) segs.shift();
+  }
+
+  function resetWorld() {
+    segs = []; segCount = 0; curSeg = null;
+    dist = 0; dotX = 0; time = 0; junctions = 0; score = 0;
+    trail = []; parts = []; shake = 0;
+    nextSide = Math.random() < 0.5 ? -1 : 1;
+  }
+
+  /* ---------- Game flow ---------- */
+
+  function start() {
+    resetWorld();
+    state = 'playing';
+    Sound.play('start');
+    if (callbacks.onScore) callbacks.onScore(0);
+  }
+
+  function flip() {
+    if (state !== 'playing') return;
+    nextSide = -nextSide;
+    Sound.play('flip');
+  }
+
+  function addScore(n) {
+    score += n;
+    if (callbacks.onScore) callbacks.onScore(score);
+  }
+
+  function burst(x, d, count, color) {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, Math.PI * 2), s = rand(40, 190);
+      parts.push({ x, d, vx: Math.cos(a) * s, vd: Math.sin(a) * s, life: 0.7, max: 0.7, color });
+    }
+  }
+
+  function crash() {
+    state = 'over';
+    shake = 1;
+    burst(dotX, dist, 34, colors.accent);
+    burst(dotX, dist, 10, colors.ink);
+    Sound.play('crash');
+    const isNew = score > best;
+    if (isNew) { best = score; Dotline.Storage.setBest(best); }
+    if (callbacks.onOver) callbacks.onOver({ score, best, isNew });
+  }
+
+  /* ---------- Update ---------- */
+
+  function updateEffects(dt) {
+    parts.forEach((p) => { p.x += p.vx * dt; p.d += p.vd * dt; p.life -= dt; });
+    parts = parts.filter((p) => p.life > 0);
+    shake = Math.max(0, shake - dt * 3);
+  }
+
+  function step(dt) {
+    updateEffects(dt);
+    if (state === 'over') return;
+
+    const demo = state === 'menu';                  // the start screen runs a harmless demo
+    time += dt;
+    speed = demo ? 150 : Math.min(C.maxSpeed, C.baseSpeed + junctions * C.accel);
+    dist += speed * dt;
+    ensureSegments();
+
+    const seg = segs.find((s) => dist >= s.start && dist < s.end);
+    if (seg !== curSeg) {                           // we just reached a junction
+      if (curSeg && !demo) {
+        junctions++;
+        addScore(C.pointsJunction);
+        Sound.play('node');
+      }
+      curSeg = seg;
+      seg.side = nextSide;                          // commit the chosen branch
+      if (demo) {                                   // demo "autopilot" avoids obstacles
+        const upcoming = segs[segs.indexOf(seg) + 1];
+        nextSide = upcoming && upcoming.obstacle ? -upcoming.obstacle.side : (Math.random() < 0.5 ? -1 : 1);
+      }
+    }
+
+    const t = (dist - seg.start) / seg.len;
+    dotX = branchX(seg.side, t);
+    trail.push({ x: dotX, d: dist });
+    if (trail.length > C.trailLen) trail.shift();
+    if (demo) return;
+
+    const o = seg.obstacle;
+    if (o && o.side === seg.side) {
+      const ot = obstacleT(o);
+      const dx = dotX - branchX(o.side, ot);
+      const dy = dist - (seg.start + ot * seg.len);
+      const r = C.obsR + C.dotR * 0.6;
+      if (dx * dx + dy * dy < r * r) { crash(); return; }
+    }
+    seg.coins.forEach((c) => {
+      if (c.taken || c.side !== seg.side) return;
+      const dx = dotX - branchX(c.side, c.t);
+      const dy = dist - (seg.start + c.t * seg.len);
+      const r = C.coinR + C.dotR + 2;
+      if (dx * dx + dy * dy < r * r) {
+        c.taken = true;
+        addScore(C.pointsCoin);
+        Sound.play('coin');
+        burst(dotX, dist, 8, colors.accent);
+      }
+    });
+  }
+
+  /* ---------- Rendering ---------- */
+
+  const sx = (x) => w / 2 + x * scale;
+  const sy = (d) => h * C.dotY - (d - dist) * scale;
+
+  function strokeBranch(seg, side, color, width) {
+    ctx.beginPath();
+    for (let k = 0; k <= 24; k++) {
+      const t = k / 24;
+      const px = sx(branchX(side, t)), py = sy(seg.start + t * seg.len);
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width * scale;
+    ctx.stroke();
+  }
+
+  function drawGrid() {
+    const gs = 40;
+    ctx.fillStyle = colors.faint;
+    const topD = dist + (h * C.dotY) / scale + gs;
+    const botD = dist - (h * (1 - C.dotY)) / scale - gs;
+    const halfW = w / scale / 2 + gs;
+    for (let d = Math.floor(botD / gs) * gs; d < topD; d += gs) {
+      for (let x = -Math.floor(halfW / gs) * gs; x <= halfW; x += gs) {
+        ctx.fillRect(sx(x) - 1, sy(d) - 1, 2, 2);
+      }
+    }
+  }
+
+  function drawDiamond(x, y, r, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r * 1.15); ctx.lineTo(x + r * 1.15, y);
+    ctx.lineTo(x, y + r * 1.15); ctx.lineTo(x - r * 1.15, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function draw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = colors.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const dpr = canvas.width / w;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * shake * 14, (Math.random() - 0.5) * shake * 14);
+
+    drawGrid();
+    ctx.lineCap = 'round';
+    const next = curSeg ? segs[segs.indexOf(curSeg) + 1] : null;
+
+    // 1) every branch, faint
+    segs.forEach((s) => { strokeBranch(s, -1, colors.faint, 2); strokeBranch(s, 1, colors.faint, 2); });
+    // 2) the branch we are on (dark) and the branch selected for the next junction (accent)
+    if (curSeg) strokeBranch(curSeg, curSeg.side, colors.ink, 3);
+    if (next) strokeBranch(next, nextSide, colors.accent, 3);
+
+    // junction nodes
+    segs.forEach((s) => {
+      const isNext = next && s === next;
+      ctx.beginPath();
+      ctx.arc(sx(0), sy(s.start), (isNext ? 8 : 5) * scale, 0, Math.PI * 2);
+      ctx.fillStyle = colors.bg; ctx.fill();
+      ctx.lineWidth = 2 * scale; ctx.strokeStyle = isNext ? colors.accent : colors.ink; ctx.stroke();
+    });
+
+    // coins and obstacles
+    segs.forEach((s) => {
+      s.coins.forEach((c) => {
+        if (c.taken) return;
+        ctx.beginPath();
+        ctx.arc(sx(branchX(c.side, c.t)), sy(s.start + c.t * s.len), C.coinR * scale, 0, Math.PI * 2);
+        ctx.fillStyle = colors.accent; ctx.fill();
+      });
+      if (s.obstacle) {
+        const ot = obstacleT(s.obstacle);
+        drawDiamond(sx(branchX(s.obstacle.side, ot)), sy(s.start + ot * s.len), C.obsR * scale, colors.ink);
+      }
+    });
+
+    // trail + dot
+    if (state !== 'over') {
+      trail.forEach((p, i) => {
+        ctx.globalAlpha = (i / trail.length) * 0.35;
+        ctx.beginPath();
+        ctx.arc(sx(p.x), sy(p.d), C.dotR * scale * (0.4 + 0.5 * i / trail.length), 0, Math.PI * 2);
+        ctx.fillStyle = colors.accent; ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+      ctx.save();
+      ctx.shadowColor = colors.accent; ctx.shadowBlur = 16 * scale;
+      ctx.beginPath(); ctx.arc(sx(dotX), sy(dist), C.dotR * scale, 0, Math.PI * 2);
+      ctx.fillStyle = colors.accent; ctx.fill();
+      ctx.restore();
+    }
+
+    // particles
+    parts.forEach((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.max);
+      ctx.beginPath(); ctx.arc(sx(p.x), sy(p.d), 3 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = p.color; ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- Setup ---------- */
+
+  function resize() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    w = rect.width; h = rect.height;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    scale = Math.min(w / C.viewW, h / C.viewH);
+  }
+
+  function readColors() {
+    const css = getComputedStyle(document.documentElement);
+    const get = (name, fb) => (css.getPropertyValue(name) || '').trim() || fb;
+    colors = {
+      bg: get('--bg', '#F2F1ED'), ink: get('--ink', '#26282B'),
+      faint: get('--faint', '#D5D3CB'), accent: get('--accent', '#4B3BFF')
+    };
+  }
+
+  function frame(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0);
+    last = ts;
+    step(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  function init(canvasEl, cbs) {
+    canvas = canvasEl; ctx = canvas.getContext('2d'); callbacks = cbs || {};
+    best = Dotline.Storage.getBest();
+    readColors(); resize(); resetWorld();
+    window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', () => { last = performance.now(); });
+    requestAnimationFrame(frame);
+  }
+
+  return { init, start, flip, getState: () => state, getBest: () => best };
+})();

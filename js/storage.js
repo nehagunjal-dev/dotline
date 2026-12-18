@@ -1,0 +1,18 @@
+// Small wrapper around localStorage. Fails quietly if storage is blocked.
+Dotline.Storage = (function () {
+  function get(key, fallback) {
+    try {
+      const v = localStorage.getItem('dotline.' + key);
+      return v === null ? fallback : v;
+    } catch (e) { return fallback; }
+  }
+  function set(key, value) {
+    try { localStorage.setItem('dotline.' + key, String(value)); } catch (e) { /* ignore */ }
+  }
+  return {
+    getBest: () => parseInt(get('best', '0'), 10) || 0,
+    setBest: (n) => set('best', n),
+    getMuted: () => get('muted', '0') === '1',
+    setMuted: (m) => set('muted', m ? '1' : '0')
+  };
+})();
