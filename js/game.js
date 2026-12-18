@@ -20,7 +20,44 @@ Dotline.Game = (function () {
 
   const rand = (a, b) => a + Math.random() * (b - a);
   const branchX = (side, t) => side * C.branch * Math.sin(Math.PI * t);
-  const obstacleT = (o) => (o.move ? 0.5 + 0.28 * Math.sin(time * 2.2 + o.phase) : o.t);
+
+  // Everything dangerous that an obstacle contributes right now (world units).
+  // Collision and drawing both use this, so what you see is what hurts you.
+  function getHazards(seg) {
+    const o = seg.obstacle;
+    if (!o) return [];
+    const bx = (t) => branchX(o.side, t);
+    const bd = (t) => seg.start + t * seg.len;
+    switch (o.kind) {
+      case 'slide': {                                   // glides back and forth along its branch
+        const t = 0.5 + 0.28 * Math.sin(time * 2.2 + o.phase);
+        return [{ x: bx(t), d: bd(t), r: C.obsR, solid: true }];
+      }
+      case 'pulse': {                                   // blinks: solid when filled, safe when hollow
+        const solid = ((time * 1.1 + o.phase / 6.28) % 1) < 0.55;
+        return [{ x: bx(o.t), d: bd(o.t), r: C.obsR, solid }];
+      }
+      case 'orbit': {                                   // two small diamonds circling a point
+        const cx = bx(o.t), cd = bd(o.t), a = time * 2.6 + o.phase;
+        return [0, Math.PI].map((off) => ({
+          x: cx + Math.cos(a + off) * C.orbitR, d: cd + Math.sin(a + off) * C.orbitR,
+          r: C.obsR * 0.6, solid: true, ring: { x: cx, d: cd }
+        }));
+      }
+      default:                                          // 'static'
+        return [{ x: bx(o.t), d: bd(o.t), r: C.obsR, solid: true }];
+    }
+  }
+
+  // New obstacle types unlock as the run goes on.
+  function pickKind(index) {
+    const pool = ['static'];
+    if (index >= 6) pool.push('pulse');
+    if (index >= 14) pool.push('slide');
+    if (index >= 22) pool.push('orbit');
+    // favour the newest kind so it shows up soon after unlocking
+    return Math.random() < 0.5 ? pool[pool.length - 1] : pool[Math.floor(Math.random() * pool.length)];
+  }
 
   /* ---------- World generation ---------- */
 
@@ -32,10 +69,11 @@ Dotline.Game = (function () {
     const freeSide = Math.random() < 0.5 ? -1 : 1;   // this branch is always clear
     const pObstacle = Math.min(0.9, 0.5 + index * 0.012);
     if (Math.random() < pObstacle) {
-      const movingChance = index < 14 ? 0 : Math.min(0.6, 0.2 + (index - 14) * 0.03);
+      const kind = pickKind(index);
       seg.obstacle = {
-        side: -freeSide, t: rand(0.4, 0.6),
-        move: Math.random() < movingChance, phase: rand(0, 6.28)
+        kind, side: -freeSide,
+        t: kind === 'static' || kind === 'slide' ? rand(0.4, 0.6) : 0.5,
+        phase: rand(0, 6.28)
       };
     }
     const coinSide = seg.obstacle ? freeSide : (Math.random() < 0.5 ? -1 : 1);
@@ -75,7 +113,11 @@ Dotline.Game = (function () {
     if (state !== 'playing') return;
     nextSide = -nextSide;
     Sound.play('flip');
+    if (callbacks.onFlip) callbacks.onFlip();
   }
+
+  function pause() { if (state === 'playing') state = 'paused'; }
+  function resume() { if (state === 'paused') state = 'playing'; }
 
   function addScore(n) {
     score += n;
@@ -109,6 +151,7 @@ Dotline.Game = (function () {
   }
 
   function step(dt) {
+    if (state === 'paused') return;
     updateEffects(dt);
     if (state === 'over') return;
 
@@ -139,13 +182,12 @@ Dotline.Game = (function () {
     if (trail.length > C.trailLen) trail.shift();
     if (demo) return;
 
-    const o = seg.obstacle;
-    if (o && o.side === seg.side) {
-      const ot = obstacleT(o);
-      const dx = dotX - branchX(o.side, ot);
-      const dy = dist - (seg.start + ot * seg.len);
-      const r = C.obsR + C.dotR * 0.6;
-      if (dx * dx + dy * dy < r * r) { crash(); return; }
+    if (seg.obstacle && seg.obstacle.side === seg.side) {
+      for (const hz of getHazards(seg)) {
+        if (!hz.solid) continue;
+        const dx = dotX - hz.x, dy = dist - hz.d, r = hz.r + C.dotR * 0.6;
+        if (dx * dx + dy * dy < r * r) { crash(); return; }
+      }
     }
     seg.coins.forEach((c) => {
       if (c.taken || c.side !== seg.side) return;
@@ -191,13 +233,13 @@ Dotline.Game = (function () {
     }
   }
 
-  function drawDiamond(x, y, r, color) {
-    ctx.fillStyle = color;
+  function drawDiamond(x, y, r, color, solid) {
     ctx.beginPath();
     ctx.moveTo(x, y - r * 1.15); ctx.lineTo(x + r * 1.15, y);
     ctx.lineTo(x, y + r * 1.15); ctx.lineTo(x - r * 1.15, y);
     ctx.closePath();
-    ctx.fill();
+    if (solid) { ctx.fillStyle = color; ctx.fill(); }
+    else { ctx.strokeStyle = color; ctx.lineWidth = 1.5 * scale; ctx.globalAlpha = 0.4; ctx.stroke(); ctx.globalAlpha = 1; }
   }
 
   function draw() {
@@ -235,10 +277,13 @@ Dotline.Game = (function () {
         ctx.arc(sx(branchX(c.side, c.t)), sy(s.start + c.t * s.len), C.coinR * scale, 0, Math.PI * 2);
         ctx.fillStyle = colors.accent; ctx.fill();
       });
-      if (s.obstacle) {
-        const ot = obstacleT(s.obstacle);
-        drawDiamond(sx(branchX(s.obstacle.side, ot)), sy(s.start + ot * s.len), C.obsR * scale, colors.ink);
-      }
+      getHazards(s).forEach((hz) => {
+        if (hz.ring) {
+          ctx.beginPath(); ctx.arc(sx(hz.ring.x), sy(hz.ring.d), C.orbitR * scale, 0, Math.PI * 2);
+          ctx.strokeStyle = colors.faint; ctx.lineWidth = 1.5 * scale; ctx.stroke();
+        }
+        drawDiamond(sx(hz.x), sy(hz.d), hz.r * scale, colors.ink, hz.solid);
+      });
     });
 
     // trail + dot
@@ -302,5 +347,5 @@ Dotline.Game = (function () {
     requestAnimationFrame(frame);
   }
 
-  return { init, start, flip, getState: () => state, getBest: () => best };
+  return { init, start, flip, pause, resume, getState: () => state, getBest: () => best };
 })();

@@ -12,6 +12,8 @@ Dotline.Storage = (function () {
   return {
     getBest: () => parseInt(get('best', '0'), 10) || 0,
     setBest: (n) => set('best', n),
+    getSeenTutorial: () => get('tutorial', '0') === '1',
+    setSeenTutorial: () => set('tutorial', '1'),
     getMuted: () => get('muted', '0') === '1',
     setMuted: (m) => set('muted', m ? '1' : '0')
   };

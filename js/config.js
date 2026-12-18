@@ -10,6 +10,7 @@ Dotline.CONFIG = {
   dotR: 7,
   obsR: 11,
   coinR: 6,
+  orbitR: 20,        // radius of the orbiting obstacle's circle
 
   baseSpeed: 180,    // starting speed (world units per second)
   maxSpeed: 420,
