@@ -4,7 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#F2F1ED">
+  <meta name="dotline-platform" content="web">
   <title>Dotline</title>
+  <!-- pwa:start -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <!-- pwa:end -->
+  <!-- platform-sdk -->
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -29,8 +38,10 @@
 
     <div id="hint" class="hint" aria-live="polite">
       <p id="hint-main"></p>
-      <p>The blue branch is where you go next.</p>
+      <p>The highlighted branch is where you go next.</p>
+      <button id="btn-hint-skip" class="hint-skip" type="button">Skip</button>
     </div>
+    <div id="tap-ring" class="tap-ring" aria-hidden="true"></div>
 
     <div id="countdown" class="countdown" aria-live="assertive"></div>
 
@@ -106,6 +117,13 @@
           <button id="sw-contrast" class="switch" type="button" role="switch" aria-checked="false" aria-label="High contrast"></button>
         </div>
       </div>
+      <div class="rows">
+        <div id="row-install" class="row" hidden>
+          <span class="row-label">Install app<small>Play offline from your home screen</small></span>
+          <button id="btn-install" class="btn quiet compact" type="button">Install</button>
+        </div>
+        <p id="ios-install" class="meta" hidden>On iPhone or iPad: tap Share, then “Add to Home Screen”.</p>
+      </div>
       <button id="btn-settings-back" class="btn quiet" type="button">Back</button>
       <button id="btn-reset" class="link subtle" type="button">Reset all data</button>
     </section>
@@ -113,6 +131,7 @@
 
   <script src="js/config.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/platform.js"></script>
   <script src="js/progress.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/tutorial.js"></script>

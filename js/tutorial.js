@@ -17,6 +17,25 @@ Dotline.Tutorial = (function () {
   let w = 0, h = 0, scale = 1, colors = {};
   let dist = 0, step = -1, last = 0, rafId = 0, running = false;
   let trail = [];
+  let prevP = 0;
+
+  // Sounds that match what happens on screen: taps, junctions and collected dots.
+  const SOUNDS = [
+    { at: 140, name: 'flip' }, { at: 380, name: 'flip' },
+    { at: 0, name: 'node' }, { at: SEG, name: 'node' }, { at: SEG * 2, name: 'node' }
+  ];
+  [0.3, 0.5, 0.7].forEach((t) => {
+    SOUNDS.push({ at: SEG + t * SEG, name: 'coin' });          // coins collected in junction 2
+    SOUNDS.push({ at: SEG * 2 + t * SEG, name: 'coin' });      // coins collected in junction 3
+  });
+
+  function playSounds(from, to) {                              // events between two points of the loop
+    const wrapped = to < from;
+    SOUNDS.forEach((e) => {
+      const hit = wrapped ? (e.at > from || e.at <= to) : (e.at > from && e.at <= to);
+      if (hit && Dotline.Sound) Dotline.Sound.play(e.name);
+    });
+  }
 
   const branchX = (side, t) => side * C.branch * Math.sin(Math.PI * t);
   const sx = (x) => w / 2 + x * scale;
@@ -134,6 +153,8 @@ Dotline.Tutorial = (function () {
     dist += SPEED * dt;
     const p = dist % LOOP;
     setStep(stepFor(p));
+    playSounds(prevP, p);
+    prevP = p;
     draw(p);
     rafId = requestAnimationFrame(frame);
   }
@@ -146,7 +167,7 @@ Dotline.Tutorial = (function () {
 
   function start() {
     readColors(); resize();
-    dist = 0; trail = []; step = -1; last = 0; running = true;
+    dist = 0; trail = []; step = -1; last = 0; prevP = 0; running = true;
     setStep(0, true);
     rafId = requestAnimationFrame(frame);
   }

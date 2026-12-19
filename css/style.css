@@ -41,7 +41,7 @@ html, body {
 
 /* Mute button */
 .icon-btn {
-  position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px); right: 14px;
+  position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px); right: calc(env(safe-area-inset-right, 0px) + 14px);
   width: 44px; height: 44px; border: 0; border-radius: 50%;
   background: transparent; color: var(--ink); cursor: pointer; z-index: 5;
   display: grid; place-items: center; transition: background .2s, color .2s;
@@ -105,7 +105,7 @@ h1 { font-size: clamp(52px, 13vmin, 96px); font-weight: 600; letter-spacing: -0.
 }
 .hint.visible { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
 .hint p:first-child { font-size: 17px; font-weight: 600; }
-.hint p:last-child { opacity: .75; }
+.hint p:nth-of-type(2) { opacity: .75; }
 
 /* Resume countdown */
 .countdown {
@@ -173,3 +173,50 @@ h1 { font-size: clamp(52px, 13vmin, 96px); font-weight: 600; letter-spacing: -0.
 .switch:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
 @media (max-height: 620px) { .mark, .lead { display: none; } }
+
+/* Safe areas (phone notches, CrazyGames app), scrolling fallback and landscape layouts */
+.icon-btn.left { left: calc(env(safe-area-inset-left, 0px) + 14px); }
+.screen {
+  overflow-y: auto; justify-content: safe center;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+}
+.row[hidden] { display: none; }
+.btn.compact { min-width: 0; margin: 0; padding: 10px 20px; font-size: 15px; }
+
+/* In-game coach for first-time players */
+.hint kbd {
+  display: inline-block; padding: 1px 9px; border-radius: 7px; font: 600 14px var(--font);
+  background: var(--bg); color: var(--ink); box-shadow: 0 2px 0 rgba(0, 0, 0, .35);
+}
+.hint-skip {
+  pointer-events: auto; margin-top: 6px; padding: 4px 10px; border: 0; background: none; cursor: pointer;
+  color: var(--bg); opacity: .7; font: 500 13px var(--font); text-decoration: underline; text-underline-offset: 3px;
+}
+.hint-skip:hover { opacity: 1; }
+.tap-ring {
+  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 7vh + 118px); z-index: 3;
+  width: 44px; height: 44px; margin-left: -22px; border: 2.5px solid var(--accent); border-radius: 50%;
+  pointer-events: none; opacity: 0; visibility: hidden;
+}
+.tap-ring.visible { visibility: visible; animation: ring 1.4s ease-out infinite; }
+@keyframes ring { 0% { transform: scale(.55); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+
+@media (max-height: 560px) {
+  .screen { gap: 8px; padding-top: 14px; padding-bottom: 14px; }
+  h1 { font-size: 46px; }
+  .btn { margin-top: 2px; min-width: 150px; padding: 11px 28px; font-size: 16px; }
+  .over-title { font-size: 17px; }
+  .big { font-size: 60px; }
+  .stats b { font-size: 26px; }
+  .top-list li { padding: 5px 0; }
+  .top-list .sc { font-size: 20px; }
+  .row { padding: 8px 0; }
+  .tut-canvas { height: min(40vh, 200px); }
+  .tut-caption { min-height: 2.4em; font-size: 15px; }
+  .hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); padding: 10px 16px; }
+  .hint p:last-of-type { display: none; }
+  .tap-ring { bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); }
+}
+
+/* keeps the score readable when a junction passes behind it */
+#score { text-shadow: 0 0 10px var(--bg), 0 0 22px var(--bg), 0 0 34px var(--bg); }

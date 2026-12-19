@@ -1,13 +1,16 @@
 // Small wrapper around localStorage. Fails quietly if storage is blocked.
 Dotline.Storage = (function () {
+  let backend = null;                                // CrazyGames' Data module, when available
+  const store = () => backend || localStorage;
+
   function get(key, fallback) {
     try {
-      const v = localStorage.getItem('dotline.' + key);
+      const v = store().getItem('dotline.' + key);
       return v === null ? fallback : v;
     } catch (e) { return fallback; }
   }
   function set(key, value) {
-    try { localStorage.setItem('dotline.' + key, String(value)); } catch (e) { /* ignore */ }
+    try { store().setItem('dotline.' + key, String(value)); } catch (e) { /* ignore */ }
   }
   return {
     getBest: () => parseInt(get('best', '0'), 10) || 0,
@@ -29,7 +32,9 @@ Dotline.Storage = (function () {
       try { const v = JSON.parse(get('top', '[]')); return Array.isArray(v) ? v : []; } catch (e) { return []; }
     },
     setTop: (list) => set('top', JSON.stringify(list)),
+    useBackend: (b) => { backend = b; },
     clearAll: () => {
+      try { if (backend && typeof backend.clear === 'function') backend.clear(); } catch (e) { /* ignore */ }
       try {
         for (let i = localStorage.length - 1; i >= 0; i--) {
           const k = localStorage.key(i);

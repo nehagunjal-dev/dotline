@@ -1,11 +1,30 @@
 // UI wiring: screens, buttons and input. Game logic lives in game.js.
 (function () {
-  const { Game, Sound, Storage, Progress, Tutorial } = Dotline;
+  const { Game, Sound, Storage, Progress, Tutorial, Platform } = Dotline;
+  const isCG = Platform.name === 'crazygames';
+
+  // The browser offers "install" once, early on: keep the event until the player opens Settings.
+  let installEvent = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
+  window.addEventListener('appinstalled', () => { installEvent = null; });
+
+  // Space and arrow keys must never scroll the page when the game is embedded in another site.
+  window.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', ' '].indexOf(e.key) >= 0) e.preventDefault();
+  });
+
+  Platform.init().then(boot);
+
+  function boot() {
+  Sound.reload();                                    // the save may now come from the platform
+
   const $ = (id) => document.getElementById(id);
   const el = {
     hud: $('hud'), score: $('score'), mute: $('btn-mute'), pause: $('btn-pause'),
     start: $('screen-start'), over: $('screen-over'), paused: $('screen-pause'),
-    countdown: $('countdown'), hint: $('hint'), hintMain: $('hint-main'),
+    countdown: $('countdown'), hint: $('hint'), hintMain: $('hint-main'), tapRing: $('tap-ring'),
+    rowInstall: $('row-install'), iosInstall: $('ios-install'),
     bestStart: $('best-start'), dailyInfo: $('daily-info'), modeTag: $('mode-tag'),
     overTitle: $('over-title'), finalScore: $('final-score'), finalBest: $('final-best'),
     share: $('btn-share'), finalExtra: $('final-extra'),
@@ -49,12 +68,24 @@
   }
 
   /* ----- First-run tutorial hint ----- */
-  function showHint(force) {                         // force = replay it from "How to play"
+  function showHint(force) {
     if (!force && Storage.getSeenTutorial()) return;
-    el.hintMain.textContent = isTouch ? 'Tap to switch branch' : 'Click or press Space to switch branch';
+    el.hintMain.textContent = '';
+    if (isTouch) {
+      el.hintMain.textContent = 'Tap to switch branch';
+    } else {
+      const key = document.createElement('kbd');
+      key.textContent = 'Space';
+      el.hintMain.append(key, ' or click to switch branch');
+    }
     el.hint.classList.add('visible');
+    el.tapRing.classList.add('visible');
   }
-  function hideHint() { el.hint.classList.remove('visible'); }
+  function hideHint() {
+    el.hint.classList.remove('visible');
+    el.tapRing.classList.remove('visible');
+  }
+  function skipHint() { hideHint(); Storage.setSeenTutorial(); }
 
   /* ----- Start / pause / resume ----- */
   function startGame(newMode, forceHint) {
@@ -70,14 +101,15 @@
     el.pause.classList.add('visible');
     el.modeTag.textContent = mode === 'daily' ? 'Daily challenge · ' + Game.todayKey() : '';
     Game.start({ daily: mode === 'daily' });
+    Platform.gameplayStart();
     showHint(forceHint);
   }
 
   /* ----- Animated tutorial (first-time players, or from "How to play") ----- */
   const introSeen = () => Storage.getSeenIntro() || Storage.getSeenTutorial();   // older players skip it
 
-  function requestPlay(m) {
-    if (introSeen()) startGame(m); else openTutorial(m);
+  function requestPlay(m) {                          // one click from the menu straight into the game
+    startGame(m);
   }
 
   function openTutorial(then) {
@@ -128,6 +160,9 @@
     el.swContrast.setAttribute('aria-checked', String(Storage.getContrast()));
     resetArmed = false;
     el.reset.textContent = 'Reset all data';
+    const standalone = window.matchMedia && matchMedia('(display-mode: standalone)').matches;
+    el.rowInstall.hidden = isCG || standalone || !installEvent;
+    el.iosInstall.hidden = isCG || standalone || !/iphone|ipad|ipod/i.test(navigator.userAgent);
   }
 
   function openPanel(name, fromNode) {
@@ -171,6 +206,7 @@
     clearInterval(countTimer); counting = false;
     el.countdown.classList.remove('visible');
     Game.toMenu();
+    Platform.gameplayStop();
     hideHint();
     el.hud.classList.remove('visible');
     el.pause.classList.remove('visible');
@@ -183,7 +219,7 @@
   function shareResult() {
     if (!lastResult) return;
     let text = 'Dotline daily ' + lastResult.day + ': ' + lastResult.score + ' points';
-    if (/^https?:/.test(location.protocol)) text += '\n' + location.href.split(/[?#]/)[0];
+    if (!isCG && /^https?:/.test(location.protocol)) text += '\n' + location.href.split(/[?#]/)[0];
     const done = (ok) => {
       el.share.textContent = ok ? 'Copied' : 'Copy failed';
       clearTimeout(shareTimer);
@@ -196,9 +232,10 @@
     }
   }
 
-  function pauseGame() {
+  function pauseGame(silent) {                       // silent: the host site already knows (tab hidden)
     if (Game.getState() !== 'playing') return;
     Game.pause();
+    if (silent !== true) Platform.gameplayStop();
     el.pause.classList.remove('visible');
     showScreen(el.paused, true);
   }
@@ -223,6 +260,7 @@
       counting = false;
       el.countdown.classList.remove('visible');
       Game.resume();
+      Platform.gameplayStart();
       el.pause.classList.add('visible');
     }, 650);
   }
@@ -240,6 +278,7 @@
     },
     onOver(r) {
       overAt = performance.now();
+      Platform.gameplayStop();
       hideHint();
       lastResult = r;
       const rank = Progress.addRun({ score: r.score, mode: r.mode, day: r.mode === 'daily' ? r.day : Game.todayKey() });
@@ -272,7 +311,7 @@
     if (s === 'playing') Game.flip();
     else if (s === 'paused') resumeGame();
     else if (s === 'menu') requestPlay('classic');
-    else if (s === 'over' && performance.now() - overAt > 700) startGame(mode);
+    else if (s === 'over' && performance.now() - overAt > 350) startGame(mode);
   }
 
   function toggleMute() {
@@ -288,9 +327,9 @@
     if (e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
       if (!e.repeat) primaryAction();
-    } else if (e.code === 'Escape' && panel) {
+    } else if (e.code === 'Escape' && !isCG && panel) {
       closePanel();
-    } else if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
+    } else if ((e.code === 'KeyP' || (e.code === 'Escape' && !isCG)) && !e.repeat) {
       if (Game.getState() === 'playing') pauseGame(); else resumeGame();
     } else if (e.code === 'KeyM') {
       toggleMute();
@@ -315,6 +354,8 @@
   onClick('sw-sound', toggleMute);
   onClick('sw-contrast', toggleContrast);
   onClick('btn-reset', resetData);
+  onClick('btn-hint-skip', skipHint);
+  onClick('btn-install', installApp);
   onClick('btn-again', () => startGame(mode));
   onClick('btn-restart', () => startGame(mode));
   onClick('btn-share', shareResult);
@@ -325,15 +366,37 @@
   onClick('btn-mute', toggleMute);
 
   // Leaving the tab pauses the game so you never crash unfairly.
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
-    if (counting) {                                  // leaving during the 3-2-1: go back to the pause screen
+  function interrupt(silent) {
+    if (counting) {                                  // interrupted during the 3-2-1: back to the pause screen
       clearInterval(countTimer); counting = false;
       el.countdown.classList.remove('visible');
       showScreen(el.paused, true);
     } else {
-      pauseGame();
+      pauseGame(silent);
     }
-  });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(true); });
+
+  // Rotating a phone mid-run pauses the game, so a resize never causes an unfair crash.
+  const onRotate = () => interrupt(false);
+  if (window.screen && screen.orientation && screen.orientation.addEventListener) {
+    screen.orientation.addEventListener('change', onRotate);
+  }
+  window.addEventListener('orientationchange', onRotate);
+
+  function installApp() {
+    if (!installEvent) return;
+    const ev = installEvent;
+    installEvent = null;
+    el.rowInstall.hidden = true;
+    ev.prompt();
+  }
   window.addEventListener('pageshow', updateMenuInfo);
+
+  // Offline support and "install app": only on your own site, never inside CrazyGames.
+  if (!isCG && 'serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode is optional */ });
+  }
+  Platform.loadingStop();
+  }
 })();
