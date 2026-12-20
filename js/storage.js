@@ -42,6 +42,8 @@ Dotline.Storage = (function () {
         }
       } catch (e) { /* ignore */ }
     },
+    getMusic: () => get('music', '1') === '1',
+    setMusic: (on) => set('music', on ? '1' : '0'),
     getMuted: () => get('muted', '0') === '1',
     setMuted: (m) => set('muted', m ? '1' : '0')
   };
