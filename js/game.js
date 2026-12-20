@@ -18,6 +18,7 @@ Dotline.Game = (function () {
   let dist = 0, dotX = 0, speed = 0, time = 0;
   let nextSide = 1, score = 0, best = 0, junctions = 0;
   let trail = [], parts = [], shake = 0, last = 0;
+  let combo = 0, lastCoinAt = -99;   // dots collected in quick succession
 
   // Daily challenge: the world is built from `wr`, a random function. In classic mode it is
   // Math.random; in daily mode it is a generator seeded by today's date (UTC), so every
@@ -64,19 +65,35 @@ Dotline.Game = (function () {
           r: C.obsR * 0.6, solid: true, ring: { x: cx, d: cd }
         }));
       }
+      case 'chain':                                     // a row of small diamonds: a wall along the branch
+        return [0.34, 0.42, 0.5, 0.58, 0.66].map((t) => ({ x: bx(t), d: bd(t), r: C.obsR * 0.62, solid: true }));
+      case 'comet': {                                   // rushes toward you along its branch, with a fading tail
+        const t = 0.8 - 0.6 * ((time * 0.85 + o.phase / 6.28) % 1);
+        const list = [{ x: bx(t), d: bd(t), r: C.obsR, solid: true }];
+        for (let k = 1; k <= 3; k++) {
+          const tt = Math.min(0.85, t + k * 0.05);
+          list.push({ x: bx(tt), d: bd(tt), r: C.obsR * (1 - k * 0.2), solid: false });
+        }
+        return list;
+      }
+      case 'sweep': {                                   // swings across BOTH branches: time your choice
+        const x = C.branch * 1.1 * Math.sin(time * 2.4 + o.phase);
+        return [{ x, d: bd(0.5), r: C.obsR, solid: true, track: C.branch * 1.1 }];
+      }
       default:                                          // 'static'
         return [{ x: bx(o.t), d: bd(o.t), r: C.obsR, solid: true }];
     }
   }
 
-  // New obstacle types unlock as the run goes on.
+  // New obstacle types unlock as the run goes on (junction number -> kind).
+  const UNLOCKS = [[0, 'static'], [6, 'pulse'], [10, 'chain'], [14, 'slide'], [17, 'comet'], [22, 'orbit'], [26, 'sweep']];
+
   function pickKind(index) {
-    const pool = ['static'];
-    if (index >= 6) pool.push('pulse');
-    if (index >= 14) pool.push('slide');
-    if (index >= 22) pool.push('orbit');
-    // favour the newest kind so it shows up soon after unlocking
-    return wr() < 0.5 ? pool[pool.length - 1] : pool[Math.floor(wr() * pool.length)];
+    const open = UNLOCKS.filter((u) => index >= u[0]);
+    const newest = open[open.length - 1];
+    // a brand-new kind shows up more often for a few junctions so you meet it soon; after that all kinds share evenly
+    if (index - newest[0] < 8 && wr() < 0.4) return newest[1];
+    return open[Math.floor(wr() * open.length)][1];
   }
 
   /* ---------- World generation ---------- */
@@ -91,12 +108,12 @@ Dotline.Game = (function () {
     if (wr() < pObstacle) {
       const kind = pickKind(index);
       seg.obstacle = {
-        kind, side: -freeSide,
+        kind, side: kind === 'sweep' ? 0 : -freeSide,
         t: kind === 'static' || kind === 'slide' ? wrand(0.4, 0.6) : 0.5,
         phase: wrand(0, 6.28)
       };
     }
-    const coinSide = seg.obstacle ? freeSide : (wr() < 0.5 ? -1 : 1);
+    const coinSide = seg.obstacle && seg.obstacle.side !== 0 ? freeSide : (wr() < 0.5 ? -1 : 1);
     if (wr() < (seg.obstacle ? 0.75 : 0.6)) {
       const slots = [0.3, 0.5, 0.7].slice(0, 1 + Math.floor(wr() * 3));
       slots.forEach((t) => seg.coins.push({ side: coinSide, t, taken: false }));
@@ -115,6 +132,7 @@ Dotline.Game = (function () {
 
   function resetWorld() {
     segs = []; segCount = 0; curSeg = null;
+    combo = 0; lastCoinAt = -99;
     dist = 0; dotX = 0; time = 0; junctions = 0; score = 0;
     trail = []; parts = []; shake = 0;
     nextSide = wr() < 0.5 ? -1 : 1;
@@ -212,7 +230,7 @@ Dotline.Game = (function () {
       seg.side = nextSide;                          // commit the chosen branch
       if (demo) {                                   // demo "autopilot" avoids obstacles
         const upcoming = segs[segs.indexOf(seg) + 1];
-        nextSide = upcoming && upcoming.obstacle ? -upcoming.obstacle.side : (Math.random() < 0.5 ? -1 : 1);
+        nextSide = upcoming && upcoming.obstacle && upcoming.obstacle.side !== 0 ? -upcoming.obstacle.side : (Math.random() < 0.5 ? -1 : 1);
       }
     }
 
@@ -222,7 +240,7 @@ Dotline.Game = (function () {
     if (trail.length > C.trailLen) trail.shift();
     if (demo) return;
 
-    if (seg.obstacle && seg.obstacle.side === seg.side) {
+    if (seg.obstacle && (seg.obstacle.side === 0 || seg.obstacle.side === seg.side)) {
       for (const hz of getHazards(seg)) {
         if (!hz.solid) continue;
         const dx = dotX - hz.x, dy = dist - hz.d, r = hz.r + C.dotR * 0.6;
@@ -237,7 +255,9 @@ Dotline.Game = (function () {
       if (dx * dx + dy * dy < r * r) {
         c.taken = true;
         addScore(C.pointsCoin);
-        Sound.play('coin');
+        combo = time - lastCoinAt < 1.4 ? combo + 1 : 0;
+        lastCoinAt = time;
+        Sound.play('coin', combo);
         burst(dotX, dist, 8, colors.accent);
       }
     });
@@ -323,6 +343,11 @@ Dotline.Game = (function () {
           ctx.beginPath(); ctx.arc(sx(hz.ring.x), sy(hz.ring.d), C.orbitR * scale, 0, Math.PI * 2);
           ctx.strokeStyle = colors.faint; ctx.lineWidth = 1.5 * scale; ctx.stroke();
         }
+        if (hz.track) {
+          ctx.beginPath(); ctx.moveTo(sx(-hz.track), sy(hz.d)); ctx.lineTo(sx(hz.track), sy(hz.d));
+          ctx.setLineDash([4 * scale, 7 * scale]); ctx.strokeStyle = colors.faint; ctx.lineWidth = 1.5 * scale;
+          ctx.stroke(); ctx.setLineDash([]);
+        }
         drawDiamond(sx(hz.x), sy(hz.d), hz.r * scale, colors.ink, hz.solid);
       });
     });
@@ -392,6 +417,7 @@ Dotline.Game = (function () {
 
   return {
     init, start, flip, pause, resume, toMenu, todayKey, setHighContrast,
+    getIntensity: () => Math.max(0, Math.min(1, (speed - C.baseSpeed) / (C.maxSpeed - C.baseSpeed))),
     getState: () => state, getBest: () => best, getMode: () => mode
   };
 })();

@@ -30,7 +30,7 @@
     share: $('btn-share'), finalExtra: $('final-extra'),
     tutorial: $('screen-tutorial'), tutGo: $('btn-tutorial-go'),
     scores: $('screen-scores'), settings: $('screen-settings'),
-    swSound: $('sw-sound'), swContrast: $('sw-contrast'), reset: $('btn-reset'),
+    swSound: $('sw-sound'), swMusic: $('sw-music'), swContrast: $('sw-contrast'), reset: $('btn-reset'),
     statStreak: $('stat-streak'), statLongest: $('stat-longest'), statBest: $('stat-best'),
     topList: $('top-list'), topEmpty: $('top-empty')
   };
@@ -102,6 +102,7 @@
     el.modeTag.textContent = mode === 'daily' ? 'Daily challenge · ' + Game.todayKey() : '';
     Game.start({ daily: mode === 'daily' });
     Platform.gameplayStart();
+    Sound.setMusicIntensity(0); Sound.setMusicLevel(1); Sound.setMusicWanted(true);
     showHint(forceHint);
   }
 
@@ -157,6 +158,7 @@
 
   function syncSettings() {
     el.swSound.setAttribute('aria-checked', String(!Sound.isMuted()));
+    el.swMusic.setAttribute('aria-checked', String(Sound.isMusicOn()));
     el.swContrast.setAttribute('aria-checked', String(Storage.getContrast()));
     resetArmed = false;
     el.reset.textContent = 'Reset all data';
@@ -206,6 +208,7 @@
     clearInterval(countTimer); counting = false;
     el.countdown.classList.remove('visible');
     Game.toMenu();
+    Sound.setMusicWanted(false);
     Platform.gameplayStop();
     hideHint();
     el.hud.classList.remove('visible');
@@ -235,6 +238,7 @@
   function pauseGame(silent) {                       // silent: the host site already knows (tab hidden)
     if (Game.getState() !== 'playing') return;
     Game.pause();
+    Sound.setMusicLevel(0.25);                       // music stays, but quietly, while paused
     if (silent !== true) Platform.gameplayStop();
     el.pause.classList.remove('visible');
     showScreen(el.paused, true);
@@ -250,7 +254,7 @@
       el.countdown.classList.remove('tick');
       void el.countdown.offsetWidth;                 // restart the CSS animation
       el.countdown.classList.add('visible', 'tick');
-      Sound.play('node');
+      Sound.play('count');
     }
     tick();
     countTimer = setInterval(() => {
@@ -260,6 +264,7 @@
       counting = false;
       el.countdown.classList.remove('visible');
       Game.resume();
+      Sound.setMusicLevel(1);
       Platform.gameplayStart();
       el.pause.classList.add('visible');
     }, 650);
@@ -268,6 +273,7 @@
   if (Storage.getContrast()) document.documentElement.setAttribute('data-contrast', 'high');
   Game.init($('game'), {
     onScore(s) {
+      Sound.setMusicIntensity(Game.getIntensity());   // the music gets busier as the game speeds up
       el.score.textContent = s;
       el.score.classList.remove('pop');
       void el.score.offsetWidth;
@@ -278,7 +284,10 @@
     },
     onOver(r) {
       overAt = performance.now();
+      Sound.setMusicWanted(false);
       Platform.gameplayStop();
+      Platform.submitScore(r.score, r.mode);
+      if (r.isNew) setTimeout(() => Sound.play('best'), 650);
       hideHint();
       lastResult = r;
       const rank = Progress.addRun({ score: r.score, mode: r.mode, day: r.mode === 'daily' ? r.day : Game.todayKey() });
@@ -341,7 +350,12 @@
     if (Game.getState() === 'playing') { e.preventDefault(); Game.flip(); }
   });
 
-  const onClick = (id, fn) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); fn(); });
+  const SILENT_CLICK = ['btn-play', 'btn-daily', 'btn-again', 'btn-restart'];
+  const onClick = (id, fn) => $(id).addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (SILENT_CLICK.indexOf(id) < 0) Sound.play('ui');
+    fn();
+  });
   onClick('btn-play', () => requestPlay('classic'));
   onClick('btn-daily', () => requestPlay('daily'));
   onClick('btn-how', () => openTutorial('menu'));
@@ -352,6 +366,7 @@
   onClick('btn-settings-pause', () => openPanel('settings', el.paused));
   onClick('btn-settings-back', closePanel);
   onClick('sw-sound', toggleMute);
+  onClick('sw-music', () => { Sound.toggleMusic(); syncSettings(); });
   onClick('sw-contrast', toggleContrast);
   onClick('btn-reset', resetData);
   onClick('btn-hint-skip', skipHint);

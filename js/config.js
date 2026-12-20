@@ -19,6 +19,9 @@ Dotline.CONFIG = {
   minLen: 170,       // segments never get shorter than this
   trailLen: 16,
 
+  // CrazyGames leaderboard (only used in the CrazyGames build, and only when a key is set).
+  leaderboard: { encryptionKey: '', mode: 'classic' },   // mode: 'classic' or 'daily'
+
   pointsJunction: 1,
   pointsCoin: 2
 };

@@ -1,7 +1,7 @@
 // Service worker: lets Dotline start and play offline once it has been opened online.
 // Strategy "network first": when online you always get the newest files (so GitHub updates show up
 // right away); when offline the saved copy is used. Only used on your own site, never on CrazyGames.
-const CACHE = 'dotline-v0.5';
+const CACHE = 'dotline-v0.6';
 const FILES = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'js/config.js', 'js/storage.js', 'js/platform.js', 'js/progress.js', 'js/audio.js',
